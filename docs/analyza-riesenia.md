@@ -29,32 +29,33 @@ Riešenia v tomto dokumente hodnotím podľa siedmich kritérií:
 
 ## 2. Zhrnutie a odporúčanie
 
-Celá vec sa rozpadá na dve otázky, ktoré majú **opačné odpovede**.
+Deliaca čiara nevedie medzi prichádzajúcimi a odchádzajúcimi hovormi, ako sa na
+prvý pohľad zdá. Vedie medzi **zariadením a sieťou**.
 
-**Prichádzajúce hovory: nedá sa.** Appka, ktorá by zachytila prichádzajúci
-operátorský alebo FaceTime hovor a zrušila ho, sa postaviť nedá — systém ich
-tretej strane nesprístupňuje a nemení to ani rola predvolenej aplikácie na
-telefonovanie. Nejde o jednu chýbajúcu funkciu, ale o viac nezávislých bariér
-naraz: detekcia hovoru nefunguje na pozadí, Shortcuts nemajú trigger na hovor
-a MMI kódy sa nedajú vytočiť bez potvrdenia. Detaily v sekcii 3.
+**Na zariadení sa prichádzajúci hovor riadiť nedá.** Appka, ktorá by zachytila
+prichádzajúci operátorský alebo FaceTime hovor a zrušila ho, sa postaviť nedá —
+systém ich tretej strane nesprístupňuje a nemení to ani rola predvolenej aplikácie
+na telefonovanie. Bariér je viac naraz: detekcia hovoru nefunguje na pozadí,
+Shortcuts nemajú trigger na hovor a MMI kódy sa nedajú vytočiť bez potvrdenia
+(sekcia 3). Odchádzajúci hovor je výnimka — od iOS 18.2 preň existuje oficiálny
+hook (sekcia 4.4).
 
-**Odchádzajúce hovory: dá sa, a dokonca oficiálne.** Od iOS 18.2 sa appka môže stať
-predvolenou aplikáciou na telefonovanie, dostávať `tel:` URL a odovzdávať hovory
-späť systému cez `telephony:`. Tým vzniká legitímny hook na začiatok hovoru —
-jediná cesta k automatike bez ťuknutia (sekcia 4.4).
+**V sieti sa riadiť dá — a to úplne.** Ak sa ukončenie čísla presunie do vlastnej
+cloudovej PBX, o každom prichádzajúcom hovore rozhoduje server v reálnom čase:
+prehrá nahrávku, zloží, presmeruje. Žiadne obmedzenie Applu sa tam neuplatní,
+lebo hovor na telefón prichádza ako VoIP z vlastnej ústredne (sekcia 4.5).
 
-Samotné prepnutie dostupnosti v oboch prípadoch robí **presmerovanie na strane
-operátora**; otázka je len, čo ho odpáli.
+Tým odpadá aj problém so spúšťačom, ktorý blokoval všetky predchádzajúce varianty.
+Server nepotrebuje zachytiť **udalosť** začiatku hovoru — čo iOS nedovolí. Stačí
+mu poznať **stav** „som na hovore", a ten sa dá nastaviť viacerými spôsobmi.
 
-**Odporúčanie:** začať variantom **A** (Shortcuts + MMI, sekcia 5). Dá sa postaviť
-za jedno popoludnie, nestojí nič, funguje aj bez Wi-Fi a splní požiadavku na vlastnú
-nahrávku cez pozdrav odkazovej schránky Orange. Cenou je jedno potvrdzovacie ťuknutie
-pri každom prepnutí. Paralelne overiť dostupnosť entitlementu (T9) — ak je dostupný,
-cieľovým stavom pre odchádzajúce hovory je variant **E** (router). Variant **D**
-(prepínač v Control Centre) je rozumný medzikrok.
+**Odporúčanie:** cieľovým stavom je variant **F** (virtuálna PBX, sekcia 5). Ako
+jediný pokrýva prichádzajúci FaceTime hovor a dáva skutočne vlastnú nahrávku
+namiesto operátorskej odkazovky. Kým bude postavený, variant **A** (Shortcuts + MMI)
+poslúži ako okamžité provizórium za nula eur.
 
-Variant **C** (vlastná ústredňa) odporúčam **zatiaľ nestavať** — naráža na zmluvné
-obmedzenie Orange, ktoré treba najprv overiť (bod T6 v testovacej matici).
+Varianty **C** a **E** sú po zavedení variantu F nadbytočné — F rieši to isté
+priamejšie a bez ich blokátorov.
 
 ---
 
@@ -76,6 +77,12 @@ prekážka.
 
 **Dôsledok.** Automatika typu „appka si všimne prichádzajúci hovor a zruší ho"
 je mimo dosahu — prichádzajúce hovory sú výhradne doménou systému.
+
+**Kde toto všetko prestáva platiť.** Celá tabuľka opisuje hovory prichádzajúce
+z operátorskej siete. Ak hovor príde na telefón ako **VoIP z vlastnej ústredne**,
+nič z uvedeného sa neuplatní — appka je jeho príjemcom, nie pozorovateľom, a
+rozhodnutie o hovore navyše padne ešte pred tým, než sa telefónu dotkne
+(sekcia 4.5). To je dôvod, prečo je variant F odporúčaný.
 
 Pri **odchádzajúcich** hovoroch je to inak: rolou predvolenej aplikácie na
 telefonovanie sa dá získať oficiálny, dokumentovaný hook na začiatok hovoru
@@ -167,6 +174,50 @@ overené, či sa dajú použiť pri inštalácii len na vlastné zariadenie, ani
 minimálne funkcie musí appka mať, aby na ne mala nárok; príslušná otázka na Apple
 Developer Forums zostala bez odpovede. Pozri body T9–T12.
 
+### 4.5 Virtuálna PBX pred číslom (Zadarma)
+
+Toto je jediný mechanizmus v dokumente, ktorý dáva kontrolu nad **prichádzajúcimi**
+hovormi. Princíp: mobilné číslo sa bezpodmienečne presmeruje na virtuálne slovenské
+číslo v cloudovej PBX, a tá o každom hovore rozhodne skôr, než sa dostane k telefónu.
+
+**Riadenie hovoru v reálnom čase.** PBX posiela na zadaný webhook udalosti
+`NOTIFY_START`, `NOTIFY_INTERNAL`, `NOTIFY_ANSWER`, `NOTIFY_END`, `NOTIFY_OUT_START`,
+`NOTIFY_OUT_END`, `NOTIFY_IVR` a `NOTIFY_RECORD`. Na `NOTIFY_START` a `NOTIFY_IVR`
+sa dá **odpovedať** a tým zmeniť scenár prebiehajúceho hovoru. Dostupné akcie podľa
+oficiálnej knižnice `zadarma/user-api-v1` (`lib/Webhook/Request.php`):
+
+| Akcia | Účinok |
+| --- | --- |
+| `ivr_play` | Prehrá nahratý zvukový súbor podľa `file_id` |
+| `hangup` | Zloží hovor |
+| `redirect` + `return_timeout` | Presmeruje na klapku s časovým limitom |
+| `wait_dtmf` | Vyžiada voľbu od volajúceho |
+| `ivr_saydigits`, `ivr_saynumber`, `ivr_saypopular` | Nadiktuje číslice alebo číslo |
+| `caller_name` | Prepíše zobrazené meno volajúceho |
+| `language` | Jazyk syntézy |
+
+Kombinácia `ivr_play` → `hangup` je presne požadované „prehraj moju nahrávku
+a zlož". Ide o **dvojkrokový tok**: na `NOTIFY_START` sa odpovie `ivr_play`, a keď
+prehrávanie skončí, PBX pošle `NOTIFY_IVR`, na ktorý sa odpovie `hangup`. Tento
+vzor je priamo v oficiálnom príklade `examples/webhook.php`.
+
+**Čo je v bezplatnej PBX.** IVR, nahrávanie hovorov, hlasová schránka, štatistiky
+a API. Podmienkou zachovania bezplatnosti je dobitie účtu ľubovoľnou sumou aspoň
+raz za tri mesiace. Úložisko nahrávok je limitované (od 200 MB).
+
+**Slovenské číslo.** Dostupné pre 24 miest vrátane Bratislavy (02), Košíc (055),
+Banskej Bystrice (048), Žiliny (041), Prešova (051) a Nitry (037). V cene sú
+2 súbežné linky, prichádzajúce hovory na DID sú zadarma. Pri objednávke treba
+doklad totožnosti a adresu v krajine čísla.
+
+> **Nezhoda v cene.** Anglická stránka Zadarmy uvádza $4 mesačne, resp. $2 pri
+> ročnej platbe. Skúsenosť používateľa hovorí o ~1,60 € mesačne. Môže ísť o inú
+> menu, lokalitu alebo zmenu cenníka — **overiť priamo v účte** (T18), nepovažovať
+> za vyriešené.
+
+**CallerID pri odchádzajúcich hovoroch.** Aby volanému nesvietilo virtuálne číslo,
+ale mobilné, slúži `PUT /v1/sip/callerid/`. Vyžaduje overenie vlastníctva čísla.
+
 ---
 
 ## 5. Varianty riešenia
@@ -254,18 +305,48 @@ Tri veci, ktoré treba mať na pamäti:
 | Wi-Fi | Nepotrebné |
 | Riziko | Entitlement nemusí byť schválený; koniec hovoru sa nemusí dať zistiť |
 
+### Variant F — Virtuálna PBX pred číslom **(odporúčaný cieľový stav)**
+
+Mobilné číslo sa bezpodmienečne presmeruje na virtuálne slovenské číslo v Zadarme
+a o každom prichádzajúcom hovore rozhoduje vlastný server (sekcia 4.5).
+
+```
+volajúci → mobilné číslo (Orange)
+         → *21*<zadarma SK číslo>*11#
+         → Zadarma DID → PBX → NOTIFY_START → náš server
+              ├─ na hovore:  ivr_play(nahrávka) → NOTIFY_IVR → hangup
+              └─ voľný:      redirect na SIP klapku → zvoní naša appka
+```
+
+Oproti variantu C, ktorý stroskotal na zákaze VoIP cieľov, je tu podstatný rozdiel:
+číslo Zadarmy je **slovenské geografické** číslo v tvare pevnej linky, nie zjavné
+VoIP číslo — a používateľ tento presmerovací reťazec v minulosti reálne prevádzkoval.
+Napriek tomu ostáva bod T13 otvorený, lebo nevieme, či to bolo na Orangei a či sa
+odvtedy podmienky nezmenili.
+
+Detailný návrh je v samostatnom dokumente [`navrh-implementacie.md`](navrh-implementacie.md).
+
+| | |
+| --- | --- |
+| Zážitok volajúceho | Skutočne tvoja nahrávka, nie operátorská odkazovka |
+| Ťuknutia | 0 |
+| Latencia | Rozhodnutie padne pred vyzvonením |
+| Cena | Číslo mesačne + preposlaný úsek + hosting servera |
+| Wi-Fi | Nepotrebné, ale **prichádzajúce hovory závisia od dát** |
+| Riziko | PBX a server sú jediný bod zlyhania |
+
 ### Porovnanie
 
-| | A — Shortcuts | B — Airplane | C — Ústredňa | D — Prepínač | E — Router |
-| --- | --- | --- | --- | --- | --- |
-| Vlastná nahrávka | ✅ odkazovka | ✅ odkazovka | ✅ plná kontrola | ✅ odkazovka | ✅ odkazovka |
-| Ťuknutia | 2 + 2 | 1 | 0 | 1 + potvrdenie | 0 |
-| Odchádzajúce hovory | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Prichádzajúci FaceTime | ✅ ručne | ✅ ručne | ✅ | ✅ ručne | ❌ |
-| Cena | 0 € | 0 € | mesačne | 0 € | platený účet |
-| Bez Wi-Fi | ✅ | ❌ | ✅ | ✅ | ✅ |
-| Zložitosť | nízka | nízka | vysoká | stredná | vysoká |
-| Blokátor | — | — | ⚠️ VoIP cieľ | — | ⚠️ entitlement |
+| | A — Shortcuts | B — Airplane | C — Ústredňa | D — Prepínač | E — Router | F — PBX |
+| --- | --- | --- | --- | --- | --- | --- |
+| Vlastná nahrávka | ✅ odkazovka | ✅ odkazovka | ✅ plná kontrola | ✅ odkazovka | ✅ odkazovka | ✅ plná kontrola |
+| Ťuknutia | 2 + 2 | 1 | 0 | 1 + potvrdenie | 0 | 0 |
+| Odchádzajúce hovory | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Prichádzajúci FaceTime | ✅ ručne | ✅ ručne | ✅ | ✅ ručne | ❌ | ✅ |
+| Cena | 0 € | 0 € | mesačne | 0 € | platený účet | mesačne |
+| Bez Wi-Fi | ✅ | ❌ | ✅ | ✅ | ✅ | ⚠️ dáta |
+| Zložitosť | nízka | nízka | vysoká | stredná | vysoká | vysoká |
+| Blokátor | — | — | ⚠️ VoIP cieľ | — | ⚠️ entitlement | ⚠️ T13 |
 
 ### Poznámka k formulácii hlášky
 
@@ -279,22 +360,29 @@ odkazová schránka Orange s nahratým pozdravom najkratšia cesta k cieľu.
 
 ## 6. Odporúčaný postup
 
-1. **Overiť testovaciu maticu** (sekcia 7) — najmä T4 a T7, od nich závisí, či je
-   variant A vôbec použiteľný v praxi.
-2. **Nahrať vlastný pozdrav** do odkazovej schránky Orange.
-3. **Postaviť variant A** ako dva Shortcuty, používať týždeň.
-4. **Vyhodnotiť**, či prekáža potvrdzovacie ťuknutie a či sa stáva, že presmerovanie
-   zostane zapnuté.
-5. **Podľa výsledku** doplniť variant D (appka s prepínačom a upozornením).
-6. **Paralelne overiť T9** — či je entitlement predvolenej aplikácie na telefonovanie
-   vôbec dostupný. Ak áno, variant E je cieľový stav pre odchádzajúce hovory a
-   variant A ostáva ako záloha pre situácie, ktoré hook nepokryje.
+Postup je dvojkoľajný: provizórium hneď, cieľový stav paralelne.
 
-Variant C otvárať až po kladnom vyriešení T6.
+**Hneď — variant A ako provizórium**
 
-**Poznámka k pokrytiu.** Žiadny variant nepokrýva prichádzajúci FaceTime hovor
-automaticky — pri ňom vždy ostane ručné prepnutie. Automatizovať sa dá len hovor,
-ktorý si inicioval ty.
+1. Nahrať vlastný pozdrav do odkazovej schránky Orange.
+2. Postaviť dva Shortcuty (`*21*555*11#` / `##002#`), používať.
+
+**Paralelne — variant F ako cieľ**
+
+3. **Rozhodnúť T13 ako prvé.** Objednať slovenské číslo v Zadarme a skúsiť naň
+   nastaviť presmerovanie z Orangeu. Ak to Orange odmietne, padá celý variant F
+   a nemá zmysel stavať server — preto ide tento bod pred všetkým ostatným.
+4. Overiť T14 (cena preposlaného úseku) a T18 (skutočná cena čísla). Obe môžu
+   zmeniť ekonomiku riešenia.
+5. Postaviť webhook server a appku podľa [`navrh-implementacie.md`](navrh-implementacie.md).
+6. Po nasadení prepnúť presmerovanie z odkazovky na číslo Zadarmy a variant A
+   ponechať ako núdzový režim.
+
+Varianty **C** a **E** neotvárať — variant F rieši to isté priamejšie. Variant **D**
+má zmysel len ak variant F padne na T13.
+
+**Poznámka k pokrytiu.** Variant F je jediný, ktorý pokrýva aj prichádzajúci
+FaceTime hovor. Vo všetkých ostatných pri ňom ostane ručné prepnutie.
 
 ---
 
@@ -317,6 +405,12 @@ Stĺpec *Výsledok* je zámerne prázdny — vyplní sa pri testovaní.
 | T10 | Pošle systém `tel:` URL predvolenej appke aj pri **FaceTime audio** z Kontaktov, alebo len pri bežnom hovore? | Appka s entitlementom, logovať prijaté URL | Pravdepodobne len bežný hovor — FaceTime má vlastný intent | |
 | T11 | Dokáže sa appka dozvedieť o **konci** hovoru, ktorý odovzdala systému? | Skúsiť históriu hovorov default dialera a callbacky LiveCommunicationKitu | Neisté, kľúčové pre automatické zrušenie presmerovania | |
 | T12 | Stačí na default dialer účet registrovaný na SR, a musí byť zariadenie fyzicky v EU aj pri bežnom používaní, či len pri testovaní? | Overiť u Apple | SR je EU, malo by stačiť | |
+| T13 | **Prijme Orange presmerovanie na slovenské geografické číslo Zadarmy?** Rozhoduje o osude celého variantu F — overiť pred akýmkoľvek vývojom | Objednať číslo, nastaviť `*21*<číslo>*11#`, dať si zavolať | Skúsenosť používateľa hovorí áno; podmienky Orange vylučujú „niektoré VoIP čísla" | |
+| T14 | Koľko stojí preposlaný úsek podľa aktuálneho paušálu? | Presmerovať, zavolať si, skontrolovať vyúčtovanie | Neisté — môže byť v paušále aj spoplatnené | |
+| T15 | Zachová sa pri presmerovaní pôvodné číslo volajúceho v `caller_id`, alebo príde vlastné mobilné číslo? | Pozrieť webhook payload | Malo by prísť pôvodné, ale operátori sa líšia | |
+| T16 | Aký je timeout webhooku `NOTIFY_START` — koľko času má server na odpoveď? | Umelo spomaliť odpoveď a merať | Neuvedené v dokumentácii | |
+| T17 | Zopakuje Zadarma scenár po vypršaní `return_timeout`, aby sa dala prehrať nahrávka? | Odpovedať `redirect` s krátkym timeoutom a nezdvihnúť | Kritické pre zvolený spúšťač | |
+| T18 | Skutočná cena slovenského čísla — rozpor $4 vs. ~1,60 € | Pozrieť v účte Zadarma | Nevyriešené | |
 
 ---
 
@@ -338,6 +432,22 @@ Stĺpec *Výsledok* je zámerne prázdny — vyplní sa pri testovaní.
 - **Entitlement predvolenej aplikácie je managed capability** — Apple ho prideľuje
   účtu a môže ho odmietnuť. Celý variant E na ňom stojí a padá (T9).
 
+Riziká špecifické pre variant F:
+
+- **Cena preposlaného úseku.** Pri bezpodmienečnom presmerovaní platí preposlaný
+  hovor **ten, kto presmerúva** — teda ty. Každý prichádzajúci hovor sa tým mení na
+  odchádzajúci z mobilu na pevnú linku. Podľa paušálu môže byť zadarma alebo
+  citeľná mesačná položka. Toto je najpravdepodobnejšia skrytá cena celého
+  riešenia (T14).
+- **Prichádzajúce hovory prestanú závisieť od GSM.** Všetko ide cez dáta a VoIP
+  appku. Výpadok dát, slabý signál alebo zabitá appka znamenajú nedostupnosť —
+  zásadná zmena spoľahlivosti oproti natívnej linke.
+- **PBX a webhook server sú jediný bod zlyhania.** Ak spadne server, PBX nedostane
+  scenár a hovor skončí neznámo ako. Server musí mať bezpečné predvolené správanie:
+  pri chybe alebo timeoute **prepojiť hovor**, nie ho zložiť.
+- **Bezplatnosť PBX má podmienku** — dobitie účtu aspoň raz za tri mesiace. Zabudnutie
+  znamená stratu funkčnosti celého príchodzieho toku.
+
 ---
 
 ## 9. Zdroje
@@ -357,3 +467,10 @@ Stĺpec *Výsledok* je zámerne prázdny — vyplní sa pri testovaní.
 - [Apple Developer — Default Calling App entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.calling-app)
 - [Apple Developer — Default Dialer App entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.dialing-app)
 - [Apple Developer — Capability requests](https://developer.apple.com/help/account/capabilities/capability-requests/) — managed capabilities a proces schvaľovania
+- [Zadarma — API interface](https://zadarma.com/en/support/api/) — zoznam metód a webhook udalostí
+- [`zadarma/user-api-v1` — `lib/Webhook/Request.php`](https://github.com/zadarma/user-api-v1/blob/master/lib/Webhook/Request.php) — **autoritatívny zdroj akcií** `ivr_play`, `hangup`, `redirect`, `wait_dtmf`, `caller_name`
+- [`zadarma/user-api-v1` — `examples/webhook.php`](https://github.com/zadarma/user-api-v1/blob/master/examples/webhook.php) — dvojkrokový tok `EVENT_START` → `EVENT_IVR`
+- [`zadarma/user-api-v1` — `lib/Webhook/NotifyStart.php`](https://github.com/zadarma/user-api-v1/blob/master/lib/Webhook/NotifyStart.php) — polia udalosti a podpisový reťazec
+- [Zadarma — virtuálne čísla Slovensko](https://zadarma.com/en/tariffs/numbers/slovakia/) — mestá, cena, počet liniek, doklady
+- [Zadarma — bezplatná virtuálna PBX](https://zadarma.com/en/support/instructions/pbx/) — rozsah bezplatných funkcií
+- [Zadarma — IVR on webhook](https://zadarma.com/en/blog/ivr-webhook/) — princíp riadenia scenára cez webhook

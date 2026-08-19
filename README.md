@@ -4,15 +4,19 @@ Aplikácia pre iOS ktorá počas FaceTime hovoru zabezpečí obsadenie mobilnej 
 
 ## Stav
 
-Vo fáze analýzy — kód zatiaľ nevznikol.
+Vo fáze návrhu — kód zatiaľ nevznikol.
 
-Rešerš iOS API ukázala, že vec sa rozpadá na dve otázky s opačnými odpoveďami.
-Prichádzajúci hovor — operátorský aj FaceTime — sa zachytiť ani zrušiť nedá,
-systém ho tretej strane nesprístupní. Odchádzajúci hovor naopak áno: od iOS 18.2
-sa appka môže stať predvolenou aplikáciou na telefonovanie a získať tak oficiálny
-hook na začiatok hovoru. Samotné prepnutie dostupnosti v oboch prípadoch robí
-presmerovanie na strane operátora.
+Rešerš ukázala, že deliaca čiara nevedie medzi prichádzajúcimi a odchádzajúcimi
+hovormi, ale medzi zariadením a sieťou. Na zariadení sa prichádzajúci hovor riadiť
+nedá — iOS ho tretej strane nesprístupní. V sieti sa riadiť dá úplne: ak sa
+ukončenie čísla presunie do vlastnej cloudovej PBX, o každom hovore rozhoduje
+server v reálnom čase.
 
-**→ [Analýza riešení](docs/analyza-riesenia.md)** — limity iOS API, štyri varianty
-riešenia s porovnaním, odporúčaný postup a testovacia matica na overenie na
-reálnom zariadení.
+## Dokumenty
+
+- **[Analýza riešení](docs/analyza-riesenia.md)** — limity iOS API, šesť variantov
+  s porovnaním, odporúčaný postup a testovacia matica na overenie na reálnom
+  zariadení.
+- **[Návrh implementácie](docs/navrh-implementacie.md)** — detailný návrh
+  odporúčaného variantu: virtuálna PBX pred mobilným číslom, webhook server
+  a iOS aplikácia.
