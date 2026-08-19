@@ -29,20 +29,29 @@ Riešenia v tomto dokumente hodnotím podľa siedmich kritérií:
 
 ## 2. Zhrnutie a odporúčanie
 
-**Appka, ktorá by počas FaceTime automaticky a ticho obsadila mobilnú linku, sa
-s verejnými iOS API postaviť nedá.** Nejde o jednu chýbajúcu funkciu, ale o tri
-nezávislé bariéry, z ktorých každá sama stačí na zablokovanie tejto predstavy:
-detekcia hovoru nefunguje na pozadí, neexistuje trigger na začiatok hovoru,
-a MMI kódy sa nedajú vytočiť bez potvrdenia používateľom. Detaily v sekcii 3.
+Celá vec sa rozpadá na dve otázky, ktoré majú **opačné odpovede**.
 
-Čo funguje, je **presmerovanie na strane operátora** — a otázka sa tým presúva
-z „ako to appka spraví" na „čím sa prepnutie odpáli".
+**Prichádzajúce hovory: nedá sa.** Appka, ktorá by zachytila prichádzajúci
+operátorský alebo FaceTime hovor a zrušila ho, sa postaviť nedá — systém ich
+tretej strane nesprístupňuje a nemení to ani rola predvolenej aplikácie na
+telefonovanie. Nejde o jednu chýbajúcu funkciu, ale o viac nezávislých bariér
+naraz: detekcia hovoru nefunguje na pozadí, Shortcuts nemajú trigger na hovor
+a MMI kódy sa nedajú vytočiť bez potvrdenia. Detaily v sekcii 3.
+
+**Odchádzajúce hovory: dá sa, a dokonca oficiálne.** Od iOS 18.2 sa appka môže stať
+predvolenou aplikáciou na telefonovanie, dostávať `tel:` URL a odovzdávať hovory
+späť systému cez `telephony:`. Tým vzniká legitímny hook na začiatok hovoru —
+jediná cesta k automatike bez ťuknutia (sekcia 4.4).
+
+Samotné prepnutie dostupnosti v oboch prípadoch robí **presmerovanie na strane
+operátora**; otázka je len, čo ho odpáli.
 
 **Odporúčanie:** začať variantom **A** (Shortcuts + MMI, sekcia 5). Dá sa postaviť
 za jedno popoludnie, nestojí nič, funguje aj bez Wi-Fi a splní požiadavku na vlastnú
 nahrávku cez pozdrav odkazovej schránky Orange. Cenou je jedno potvrdzovacie ťuknutie
-pri každom prepnutí. Až keď sa v reálnom používaní ukáže, že to prekáža, má zmysel
-doplniť natívnu appku s prepínačom v Control Centre (variant **D**).
+pri každom prepnutí. Paralelne overiť dostupnosť entitlementu (T9) — ak je dostupný,
+cieľovým stavom pre odchádzajúce hovory je variant **E** (router). Variant **D**
+(prepínač v Control Centre) je rozumný medzikrok.
 
 Variant **C** (vlastná ústredňa) odporúčam **zatiaľ nestavať** — naráža na zmluvné
 obmedzenie Orange, ktoré treba najprv overiť (bod T6 v testovacej matici).
@@ -62,10 +71,16 @@ prekážka.
 | Shortcuts triggery | Wi-Fi, Bluetooth, Focus, Airplane Mode, otvorenie/zatvorenie appky, čas, poloha, nabíjačka | **Neexistuje trigger „keď začne hovor".** Toto je najzásadnejšia chýbajúca časť — bez nej niet čo automatizovať |
 | CallKit + PushKit | Beh na pozadí pri príchode VoIP pushu | Platí len pre **vlastnú** VoIP appku a jej vlastné hovory. Nedá sa použiť na pozorovanie cudzích hovorov ako FaceTime |
 | iOS 26 Call Screening, Hold Assist | Apple screenuje neznáme čísla a drží miesto vo fronte | Sú to funkcie systému, nie API. Tretia strana cez ne nevie odmietať bežné hovory |
+| Default Calling App (`com.apple.developer.calling-app`) | Dostane `tel:` URL pri **odchádzajúcom** hovore a vie ho odovzdať systému | Prichádzajúcich hovorov sa nedotkne — pozri sekciu 4.4 |
+| Default Dialer App (`com.apple.developer.dialing-app`) | Vlastný dialer, štartuje operátorské hovory cez LiveCommunicationKit | Opäť len **iniciovanie** hovoru — pozri sekciu 4.4 |
 
-**Dôsledok.** Automatika typu „appka si všimne FaceTime a sama prehodí linku"
-je mimo dosahu. Realizovateľné je len „používateľ jedným gestom prepne stav" —
-prípadne „prepne ho niečo iné, čo Shortcuts vedia sledovať" (Focus, otvorenie appky).
+**Dôsledok.** Automatika typu „appka si všimne prichádzajúci hovor a zruší ho"
+je mimo dosahu — prichádzajúce hovory sú výhradne doménou systému.
+
+Pri **odchádzajúcich** hovoroch je to inak: rolou predvolenej aplikácie na
+telefonovanie sa dá získať oficiálny, dokumentovaný hook na začiatok hovoru
+(sekcia 4.4). To je jediná cesta, ako sa dostať k automatike bez ťuknutia
+používateľa — a preto je variant D nižšie plnohodnotná možnosť, nie len pohodlie.
 
 ---
 
@@ -106,7 +121,51 @@ je teda `*21*555*11#`, zrušenie `##002#`.
 
 Cez `ControlWidget` + `AppIntent` vie appka pridať vlastný prepínač do **Control
 Centra**, na **uzamknutú obrazovku** a na **Action Button**. To je najbližšie k
-„jednému gestu", aké sa dá dosiahnuť.
+„jednému gestu", aké sa dá dosiahnuť bez toho, aby bola appka predvolená.
+
+### 4.4 Predvolená aplikácia na telefonovanie (iOS 18.2+)
+
+Od iOS 18.2 sa dá v *Nastavenia → Aplikácie → Predvolené aplikácie* zvoliť iná
+appka než Phone. Apple na to má **dva odlišné entitlements** a rozdiel medzi nimi
+je podstatný.
+
+| | Default **Calling** App | Default **Dialer** App |
+| --- | --- | --- |
+| Entitlement | `com.apple.developer.calling-app` | `com.apple.developer.dialing-app` |
+| Framework | CallKit alebo LiveCommunicationKit | LiveCommunicationKit |
+| Rola | Rieši VoIP hovory; `tel:` URL vie odovzdať ďalej | Vlastné dialer UI, štartuje operátorské hovory |
+| Potvrdzovací dialóg | Áno pri páde na systém | **Nie** |
+| Prístup k histórii hovorov | Nie | Áno, od momentu nastavenia ako predvolenej |
+| Región | — | Developer účet **registrovaný v EU** a testovacie zariadenie v EU |
+
+**Ako to funguje.** Keď je appka nastavená ako predvolená, systém jej posiela
+`tel:` URL — napríklad pri ťuknutí na číslo v kontakte. Appka sa potom rozhodne,
+čo s hovorom: spracuje ho ako vlastný VoIP, alebo ho **odovzdá späť systému cez
+URL schému `telephony:`**, ktorý ho vybaví ako bežný operátorský hovor. Presne
+toto je „router", ktorý dáva zmysel postaviť.
+
+**Čo to nevie — a je to zásadné.** Formulácia v Apple dokumentácii, že default
+calling app rieši *„incoming and outgoing VoIP conversations"*, sa vzťahuje na
+prichádzajúce **VoIP hovory samotnej appky**, nie na hovory z operátorskej siete.
+Default dialer app je definovaný ako appka, ktorá *„focuses on presenting a dialer
+interface as the default way for **initiating** cellular network conversations"* —
+teda výlučne iniciovanie.
+
+Z toho plynie:
+
+- ❌ Prichádzajúci operátorský hovor **sa nedá zachytiť, presmerovať ani zrušiť**.
+- ❌ Prichádzajúci FaceTime hovor **sa nedá zachytiť ani preposlať**.
+- ✅ Odchádzajúci hovor **prejde cez appku** a tá ho vie smerovať a načasovať.
+
+**Prečo to napriek tomu mení analýzu.** Sekcia 3 uzavrela, že chýba spúšťač na
+začiatok hovoru. Rola predvolenej aplikácie ho dodáva — pre odchádzajúce hovory.
+Appka stihne prehodiť presmerovanie u operátora a až potom hovor odovzdať ďalej.
+
+**Praktické obmedzenie.** Ide o *managed capabilities* — Apple ich prideľuje účtu
+a pri obmedzených entitlementoch je potrebný platený developer účet. Nie je
+overené, či sa dajú použiť pri inštalácii len na vlastné zariadenie, ani aké
+minimálne funkcie musí appka mať, aby na ne mala nárok; príslušná otázka na Apple
+Developer Forums zostala bez odpovede. Pozri body T9–T12.
 
 ---
 
@@ -158,25 +217,55 @@ Bez obídenia tohto bodu sa hovory do ústredne nedostanú. Navyše by riešenie
 vyžadovalo druhé číslo alebo trvalé presmerovanie, mesačné náklady a výrazne
 vyššiu údržbu.
 
-### Variant D — Hybrid: appka s prepínačom v Control Centre
+### Variant D — Appka s prepínačom v Control Centre
 
-Nadstavba nad variantom A. Natívna appka podpísaná tvojím Apple Developer účtom,
-ktorá pridá prepínač do Control Centra a na Action Button, spustí rovnaké MMI,
-drží stav (odkedy je zapnuté) a **upozorní ťa, ak presmerovanie zostalo aktívne** —
-čím rieši najväčšie riziko variantu A.
+Nadstavba nad variantom A. Natívna appka, ktorá pridá prepínač do Control Centra
+a na Action Button, spustí rovnaké MMI, drží stav (odkedy je zapnuté) a
+**upozorní ťa, ak presmerovanie zostalo aktívne** — čím rieši najväčšie riziko
+variantu A.
 
 Potvrdzovacie ťuknutie pri MMI ostáva, appka ho neobíde.
 
+### Variant E — Router ako predvolená aplikácia na telefonovanie
+
+Appka sa zaregistruje ako predvolená aplikácia na telefonovanie (sekcia 4.4) a
+funguje ako medzičlánok: pri odchádzajúcom hovore dostane `tel:` URL, **stihne
+prehodiť presmerovanie u Orange** a hovor odovzdá ďalej cez `telephony:` —
+používateľ skončí v normálnej aplikácii Telefón a o medzikroku nevie.
+
+Toto je jediná cesta k automatike **bez ťuknutia** používateľa.
+
+Tri veci, ktoré treba mať na pamäti:
+
+- **Kryje len odchádzajúce hovory.** Pôvodné zadanie hovorí o situácii „som na
+  FaceTime, niekto mi volá" — tá je pokrytá len vtedy, ak si FaceTime hovor
+  inicioval ty a prešiel cez appku. Prichádzajúci FaceTime hook nespustí.
+- **Koniec hovoru je otvorená otázka.** Nádejná je história hovorov dostupná
+  default dialer appke, prípadne callbacky LiveCommunicationKitu pri hovore, ktorý
+  appka sama založila. Overiť (T11).
+- **Entitlement nemusí byť dostupný** pre inštaláciu len na vlastné zariadenie (T9).
+
+| | |
+| --- | --- |
+| Zážitok volajúceho | Tvoja nahrávka |
+| Ťuknutia | 0 pri odchádzajúcom hovore |
+| Latencia | Podľa siete, prepnutie prebehne pred hovorom |
+| Cena | 0 €, ale platený developer účet |
+| Wi-Fi | Nepotrebné |
+| Riziko | Entitlement nemusí byť schválený; koniec hovoru sa nemusí dať zistiť |
+
 ### Porovnanie
 
-| | A — Shortcuts | B — Airplane | C — Ústredňa | D — Hybrid |
-| --- | --- | --- | --- | --- |
-| Vlastná nahrávka | ✅ odkazovka | ✅ odkazovka | ✅ plná kontrola | ✅ odkazovka |
-| Ťuknutia | 2 + 2 | 1 | 0 | 1 + potvrdenie |
-| Cena | 0 € | 0 € | mesačne | 0 € |
-| Bez Wi-Fi | ✅ | ❌ | ✅ | ✅ |
-| Zložitosť | nízka | nízka | vysoká | stredná |
-| Blokátor | — | — | ⚠️ VoIP cieľ | — |
+| | A — Shortcuts | B — Airplane | C — Ústredňa | D — Prepínač | E — Router |
+| --- | --- | --- | --- | --- | --- |
+| Vlastná nahrávka | ✅ odkazovka | ✅ odkazovka | ✅ plná kontrola | ✅ odkazovka | ✅ odkazovka |
+| Ťuknutia | 2 + 2 | 1 | 0 | 1 + potvrdenie | 0 |
+| Odchádzajúce hovory | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Prichádzajúci FaceTime | ✅ ručne | ✅ ručne | ✅ | ✅ ručne | ❌ |
+| Cena | 0 € | 0 € | mesačne | 0 € | platený účet |
+| Bez Wi-Fi | ✅ | ❌ | ✅ | ✅ | ✅ |
+| Zložitosť | nízka | nízka | vysoká | stredná | vysoká |
+| Blokátor | — | — | ⚠️ VoIP cieľ | — | ⚠️ entitlement |
 
 ### Poznámka k formulácii hlášky
 
@@ -197,8 +286,15 @@ odkazová schránka Orange s nahratým pozdravom najkratšia cesta k cieľu.
 4. **Vyhodnotiť**, či prekáža potvrdzovacie ťuknutie a či sa stáva, že presmerovanie
    zostane zapnuté.
 5. **Podľa výsledku** doplniť variant D (appka s prepínačom a upozornením).
+6. **Paralelne overiť T9** — či je entitlement predvolenej aplikácie na telefonovanie
+   vôbec dostupný. Ak áno, variant E je cieľový stav pre odchádzajúce hovory a
+   variant A ostáva ako záloha pre situácie, ktoré hook nepokryje.
 
 Variant C otvárať až po kladnom vyriešení T6.
+
+**Poznámka k pokrytiu.** Žiadny variant nepokrýva prichádzajúci FaceTime hovor
+automaticky — pri ňom vždy ostane ručné prepnutie. Automatizovať sa dá len hovor,
+ktorý si inicioval ty.
 
 ---
 
@@ -217,6 +313,10 @@ Stĺpec *Výsledok* je zámerne prázdny — vyplní sa pri testovaní.
 | T6 | Prijme Orange VoIP číslo ako cieľ presmerovania? | Skúsiť nastaviť, prípadne overiť na zákazníckej linke | Podľa podmienok **nie** | |
 | T7 | Prežije nastavené presmerovanie reštart telefónu a prepnutie siete? | Nastaviť, reštartovať, skontrolovať `*#61#` | Malo by prežiť — je to na strane siete | |
 | T8 | Vráti `CXCallObserver.calls` prebiehajúci FaceTime hovor pri prebudení cez PushKit? | Len ak by sa staval variant C | Neisté, zdroje si protirečia | |
+| T9 | Je entitlement `com.apple.developer.calling-app` / `dialing-app` dostupný pre appku inštalovanú len na vlastné zariadenie, alebo si žiada schválenie a distribúciu cez App Store? | Skúsiť pridať capability v Xcode, prípadne požiadať Apple | Neisté — ide o managed capability, otázka na fórach zostala bez odpovede | |
+| T10 | Pošle systém `tel:` URL predvolenej appke aj pri **FaceTime audio** z Kontaktov, alebo len pri bežnom hovore? | Appka s entitlementom, logovať prijaté URL | Pravdepodobne len bežný hovor — FaceTime má vlastný intent | |
+| T11 | Dokáže sa appka dozvedieť o **konci** hovoru, ktorý odovzdala systému? | Skúsiť históriu hovorov default dialera a callbacky LiveCommunicationKitu | Neisté, kľúčové pre automatické zrušenie presmerovania | |
+| T12 | Stačí na default dialer účet registrovaný na SR, a musí byť zariadenie fyzicky v EU aj pri bežnom používaní, či len pri testovaní? | Overiť u Apple | SR je EU, malo by stačiť | |
 
 ---
 
@@ -233,6 +333,10 @@ Stĺpec *Výsledok* je zámerne prázdny — vyplní sa pri testovaní.
   ticho nespustí. Pri variante B to znamená, že hovor prezvoní.
 - **Airplane Mode odstaví aj SMS a dáta** — pri variante B prídeš počas hovoru
   o overovacie SMS.
+- **Prichádzajúce hovory zostanú vždy ručné.** Systém ich tretej strane nesprístupní
+  a žiadny entitlement to nemení. Automatika je možná len pri odchádzajúcich hovoroch.
+- **Entitlement predvolenej aplikácie je managed capability** — Apple ho prideľuje
+  účtu a môže ho odmietnuť. Celý variant E na ňom stojí a padá (T9).
 
 ---
 
@@ -248,3 +352,8 @@ Stĺpec *Výsledok* je zámerne prázdny — vyplní sa pri testovaní.
 - [Apple Developer Forums — USSD on iOS 15.4](https://developer.apple.com/forums/thread/701865) — sprísnenie správania `#` v dialeri
 - [Apple Developer — Creating controls to perform actions across the system](https://developer.apple.com/documentation/widgetkit/creating-controls-to-perform-actions-across-the-system) — prepínače v Control Centre
 - [MacRumors — iOS 26 Phone app](https://www.macrumors.com/guide/ios-26-phone-app/) — Call Screening a Hold Assist
+- [Apple Developer — Preparing your app to be the default calling app](https://developer.apple.com/documentation/callkit/preparing-your-app-to-be-the-default-calling-app) — `tel:` URL, fallback cez `telephony:`, požiadavky na entitlement a `UIBackgroundModes`
+- [Apple Developer — Preparing your app to be the default dialer app](https://developer.apple.com/documentation/livecommunicationkit/preparing-your-app-to-be-the-default-dialer-app) — rozdiel calling vs. dialer, história hovorov, podmienka EU
+- [Apple Developer — Default Calling App entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.calling-app)
+- [Apple Developer — Default Dialer App entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.dialing-app)
+- [Apple Developer — Capability requests](https://developer.apple.com/help/account/capabilities/capability-requests/) — managed capabilities a proces schvaľovania
